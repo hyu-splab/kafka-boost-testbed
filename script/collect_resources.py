@@ -16,6 +16,23 @@ import time
 PROC = Path("/proc")
 
 
+def process_stat_fields(pid):
+    # The parenthesized process name may itself contain spaces and parentheses.
+    return (PROC / str(pid) / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()
+
+
+def collector_process_tree():
+    excluded = {os.getpid()}
+    pid = os.getppid()
+    while pid > 0 and pid not in excluded:
+        excluded.add(pid)
+        try:
+            pid = int(process_stat_fields(pid)[1])
+        except OSError:
+            break
+    return excluded
+
+
 def host_cpu():
     with (PROC / "stat").open() as stream:
         ticks = list(map(int, stream.readline().split()[1:9]))
@@ -46,15 +63,23 @@ def resolve_target(args):
         return int(result.stdout.strip())
 
     required = {os.fsencode(arg) for arg in args.target_arg}
+    # The launch wrapper also receives the selector tokens on its command line.
+    excluded = collector_process_tree()
     matched = None
     for entry in PROC.iterdir():
-        if not entry.name.isdecimal() or int(entry.name) == os.getpid():
+        if not entry.name.isdecimal() or int(entry.name) in excluded:
             continue
         try:
             argv = (entry / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
         except OSError:
             continue
-        if required.issubset(argv):
+        # Selector values in another collector or its wrapper are search
+        # parameters. Only match independent occurrences of those tokens.
+        candidate_args = {
+            arg for index, arg in enumerate(argv)
+            if index == 0 or argv[index - 1] != b"--target-arg"
+        }
+        if required.issubset(candidate_args):
             if matched is not None:
                 return None
             matched = int(entry.name)
@@ -62,8 +87,7 @@ def resolve_target(args):
 
 
 def process_sample(pid):
-    # The parenthesized process name may itself contain spaces and parentheses.
-    fields = (PROC / str(pid) / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()
+    fields = process_stat_fields(pid)
     if fields[0] == "Z":
         raise ProcessLookupError(pid)
     return int(fields[19]), int(fields[11]) + int(fields[12]), int(fields[21])
