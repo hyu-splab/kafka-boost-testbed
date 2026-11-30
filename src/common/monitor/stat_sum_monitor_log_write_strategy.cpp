@@ -67,7 +67,9 @@ bool StatSumPerSecMonitorLogWriteStrategy::commit() {
         std::map<double, std::vector<ProcessedLog>> logs_map_by_epoch = devide_logs_by_epoch(processed_logs, epoch_size_ms_);
         for (const auto& [cur_epoch_sec, logs]: logs_map_by_epoch) {
             Statistics stat = calc_statistics(logs, service.threshold, epoch_size_ms_);
-            *service.per_sec_ostream << cur_epoch_sec << ",";
+            const auto precision = service.per_sec_ostream->precision();
+            *service.per_sec_ostream << std::fixed << std::setprecision(3)
+                << cur_epoch_sec << "," << std::setprecision(precision);
             print_stat_log(*service.per_sec_ostream, stat);
         }
     }

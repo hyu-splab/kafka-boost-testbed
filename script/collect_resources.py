@@ -72,6 +72,8 @@ def process_sample(pid):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--output", required=True, help="CSV path, or - for stdout")
+    parser.add_argument("--epoch-size-ms", type=float, default=1000,
+                        help="Width of the SecondEpoch bucket in milliseconds")
     parser.add_argument("--interval", type=float, default=1, metavar="SEC")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--target-pid", type=int)
@@ -81,6 +83,9 @@ def main():
     args = parser.parse_args()
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error("--interval must be positive and finite")
+    if not math.isfinite(args.epoch_size_ms) or args.epoch_size_ms < 1:
+        parser.error("--epoch-size-ms must be finite and at least 1")
+    epoch_size_ms = int(args.epoch_size_ms)
     if args.target_pid is not None and args.target_pid <= 0:
         parser.error("--target-pid must be positive")
     if not sys.platform.startswith("linux"):
@@ -98,7 +103,7 @@ def main():
     output = sys.stdout if args.output == "-" else open(args.output, "x", newline="")
     with output:
         writer = csv.writer(output)
-        writer.writerow(["timestamp_unix_ms", "hostname", "host_cpu_pct", "host_iowait_pct",
+        writer.writerow(["SecondEpoch", "timestamp_unix_ms", "hostname", "host_cpu_pct", "host_iowait_pct",
                          "host_mem_used_mib", "host_mem_used_pct", "target_pid",
                          "target_cpu_pct", "target_rss_mib", "target_status"])
         while not stop.is_set():
@@ -139,7 +144,10 @@ def main():
                 except (OSError, ValueError, subprocess.SubprocessError):
                     status = "unavailable"
             previous_target = sample
-            writer.writerow([timestamp, hostname, cpu, iowait, *host_memory(),
+            epoch_ms = timestamp // epoch_size_ms * epoch_size_ms
+            seconds, milliseconds = divmod(epoch_ms, 1000)
+            second_epoch = f"{seconds}.{milliseconds:03d}"
+            writer.writerow([second_epoch, timestamp, hostname, cpu, iowait, *host_memory(),
                              pid, process_cpu, rss, status])
             output.flush()
             deadline += args.interval

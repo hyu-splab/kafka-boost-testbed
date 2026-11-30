@@ -120,7 +120,7 @@ Hosts with no target options collect host metrics only. An empty or omitted
 
 Use `local` for the Linux control host or add SSH destinations to collect
 from multiple servers. Resource collection requires Bash 4 or newer on the
-control host and Python 3.7 or newer on each measured Linux host. Install
+control host and Python 3.7 or newer on the control host and each measured Linux host. Install
 the collector at `RESOURCE_REMOTE_COLLECTOR` on remote hosts and configure
 noninteractive SSH. Relative paths on remote hosts are relative to the
 remote login directory. Synchronize host clocks before a distributed run.
@@ -128,11 +128,21 @@ Set `RESOURCE_REMOTE_COLLECTOR` outside the function for a shared default,
 or assign it inside `resource_target_args` for a specific host. Hosts without
 an override use the shared default or `script/collect_resources.py`.
 
-Each run writes `events.csv`, `resources-<host-index>.csv` and
-`collector-<host-index>.log` under `RESOURCE_OUTPUT_DIR/<run_id>/`.
-The index is the Bash array index, and each sample also contains the
-measured hostname. Samples stream to the control host as they are collected,
-so partial CSVs are available after interruption. The first CPU value
-for each host or process is empty until a second sample is available.
-Host CPU percentage uses total host capacity. Target CPU percentage uses
-one CPU core as 100%, so multithreaded processes can exceed 100%.
+Results are stored directly under `RESOURCE_OUTPUT_DIR` (default `results`).
+Each run writes `resources-<run_id>-<host-index>.csv` per measured host.
+The index is the Bash array index, and each sample contains the measured
+hostname. Samples stream to the control host, so partial CSVs are available
+after interruption. Runs append to the same `events.csv` and `collector.log`.
+Events have a `run_id` column, and each diagnostic line starts with the
+run ID and configured host. Use the run ID to link both logs to the resource
+CSV and the measurement consumer results.
+
+The first CPU value for each host or process is empty until a second sample
+is available. Host CPU percentage uses total host capacity. Target CPU
+percentage uses one CPU core as 100%, so multithreaded processes can exceed
+100%.
+
+Resource CSVs include `SecondEpoch`, the Unix timestamp in seconds at the
+start of the bucket defined by `--monitoring-epoch-size` (milliseconds).
+This matches the measurement consumer statistics CSV. Resource samples and
+experiment events also retain their exact Unix millisecond timestamps.
