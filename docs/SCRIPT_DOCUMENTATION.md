@@ -90,3 +90,46 @@ These scripts run the dynamic V2X experiment, simulating scaling up and down.
 | `--step-cars <n1,n2,...>` | `STEP_CARS` | A comma-separated list of car counts for scaling steps. | `(10,20...120)` |
 | `--step-interval <sec>` | `STEP_INTERVAL`| Interval between scaling steps. | `20` |
 | `--final-hold <sec>` | `FINAL_HOLD` | Duration to hold at peak load. | `20` |
+
+## Linux resource collection
+
+Add the following to the Bash configuration passed with `--config` to enable
+resource collection in any static or dynamic experiment, including light variants.
+
+```bash
+RESOURCE_HOSTS=("lab@broker01")
+RESOURCE_INTERVAL=1
+RESOURCE_OUTPUT_DIR=results
+RESOURCE_REMOTE_COLLECTOR=/opt/kafka-boost-testbed/script/collect_resources.py
+
+resource_target_args() {
+    case "$1" in
+        lab@broker01)
+            RESOURCE_TARGET_ARGS=(--target-arg kafka.Kafka --target-arg config/server.properties)
+            ;;
+    esac
+}
+```
+
+Use the exact arguments present in the broker JVM command line. Repeat
+`--target-arg` to require all tokens. For a systemd-managed JVM, use
+`RESOURCE_TARGET_ARGS=(--target-unit kafka.service)`. You can also use
+`--target-pid PID` or `--target-pid-file PATH`. Select one method per host.
+Hosts with no target options collect host metrics only. An empty or omitted
+`RESOURCE_HOSTS` disables collection.
+
+Use `local` for the Linux control host or add SSH destinations to collect
+from multiple servers. Resource collection requires Bash 4 or newer on the
+control host and Python 3.7 or newer on each measured Linux host. Install
+the collector at `RESOURCE_REMOTE_COLLECTOR` on remote hosts and configure
+noninteractive SSH. Relative paths on remote hosts are relative to the
+remote login directory. Synchronize host clocks before a distributed run.
+
+Each run writes `events.csv`, `resources-<host-index>.csv` and
+`collector-<host-index>.log` under `RESOURCE_OUTPUT_DIR/<run_id>/`.
+The index is the Bash array index, and each sample also contains the
+measured hostname. Samples stream to the control host as they are collected,
+so partial CSVs are available after interruption. The first CPU value
+for each host or process is empty until a second sample is available.
+Host CPU percentage uses total host capacity. Target CPU percentage uses
+one CPU core as 100%, so multithreaded processes can exceed 100%.
