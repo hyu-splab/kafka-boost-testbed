@@ -41,8 +41,8 @@ You can find more details for each application [here](docs/APPS_MANUAL_RUN.md)
 1.  **Clone the repository with submodules:**
 
     ```bash
-    git clone --recurse-submodules https://github.com/ESeokhwan/rdkafka_testbed.git
-    cd rdkafka_testbed
+    git clone --recurse-submodules https://github.com/hyu-splab/kafka-boost-testbed.git
+    cd kafka-boost-testbed
     ```
 
 2.  **Bootstrap vcpkg:**
