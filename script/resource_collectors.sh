@@ -24,6 +24,8 @@ stop_resource_collectors() {
 
 start_resource_collectors() {
     local index host fd command output deadline header sample
+    local default_remote_collector="${RESOURCE_REMOTE_COLLECTOR:-script/collect_resources.py}"
+    local RESOURCE_REMOTE_COLLECTOR
     local -a RESOURCE_TARGET_ARGS
     [[ ${#RESOURCE_HOSTS[@]} -gt 0 ]] || return 0
     if (( BASH_VERSINFO[0] < 4 )); then
@@ -45,6 +47,7 @@ start_resource_collectors() {
     for index in "${!RESOURCE_HOSTS[@]}"; do
         host=${RESOURCE_HOSTS[index]}
         RESOURCE_TARGET_ARGS=()
+        RESOURCE_REMOTE_COLLECTOR="$default_remote_collector"
         if declare -F resource_target_args >/dev/null; then
             resource_target_args "$host" || return 1
         fi
@@ -59,7 +62,7 @@ start_resource_collectors() {
                 <&"$fd" >"$output" 2>"$RESOURCE_RUN_DIR/collector-$index.log" &
         else
             printf -v command '%q ' bash -c "$wrapper" bash \
-                "${RESOURCE_REMOTE_COLLECTOR:-script/collect_resources.py}" \
+                "$RESOURCE_REMOTE_COLLECTOR" \
                 --output - --interval "${RESOURCE_INTERVAL:-1}" "${RESOURCE_TARGET_ARGS[@]}"
             ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 \
                 -o ServerAliveCountMax=2 -- "$host" "$command" \

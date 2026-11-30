@@ -100,11 +100,11 @@ resource collection in any static or dynamic experiment, including light variant
 RESOURCE_HOSTS=("lab@broker01")
 RESOURCE_INTERVAL=1
 RESOURCE_OUTPUT_DIR=results
-RESOURCE_REMOTE_COLLECTOR=/opt/kafka-boost-testbed/script/collect_resources.py
 
 resource_target_args() {
     case "$1" in
         lab@broker01)
+            RESOURCE_REMOTE_COLLECTOR=/opt/kafka-boost-testbed/script/collect_resources.py
             RESOURCE_TARGET_ARGS=(--target-arg kafka.Kafka --target-arg config/server.properties)
             ;;
     esac
@@ -124,6 +124,9 @@ control host and Python 3.7 or newer on each measured Linux host. Install
 the collector at `RESOURCE_REMOTE_COLLECTOR` on remote hosts and configure
 noninteractive SSH. Relative paths on remote hosts are relative to the
 remote login directory. Synchronize host clocks before a distributed run.
+Set `RESOURCE_REMOTE_COLLECTOR` outside the function for a shared default,
+or assign it inside `resource_target_args` for a specific host. Hosts without
+an override use the shared default or `script/collect_resources.py`.
 
 Each run writes `events.csv`, `resources-<host-index>.csv` and
 `collector-<host-index>.log` under `RESOURCE_OUTPUT_DIR/<run_id>/`.
