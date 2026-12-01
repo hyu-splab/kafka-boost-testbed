@@ -100,9 +100,10 @@ def host_samples():
 def process_samples(pid):
     started, previous_ticks, pages = process_sample(pid)
     previous_time = time.monotonic()
+    previous_host_ticks, _, _ = host_cpu()
     tick_rate = os.sysconf("SC_CLK_TCK")
     page_mib = os.sysconf("SC_PAGE_SIZE") / 1048576
-    yield [pid, started, None, pages * page_mib]
+    yield [pid, started, None, pages * page_mib, None]
     while True:
         try:
             current_start, ticks, pages = process_sample(pid)
@@ -111,9 +112,14 @@ def process_samples(pid):
         if current_start != started:
             return
         now = time.monotonic()
-        cpu = 100 * (ticks - previous_ticks) / (tick_rate * (now - previous_time))
-        yield [pid, started, cpu, pages * page_mib]
+        host_ticks, _, _ = host_cpu()
+        process_delta = ticks - previous_ticks
+        host_delta = host_ticks - previous_host_ticks
+        cpu = 100 * process_delta / (tick_rate * (now - previous_time))
+        cpu_host_pct = 100 * process_delta / host_delta if host_delta > 0 else None
+        yield [pid, started, cpu, pages * page_mib, cpu_host_pct]
         previous_ticks, previous_time = ticks, now
+        previous_host_ticks = host_ticks
 
 
 def main():
@@ -127,7 +133,7 @@ def main():
         header = ["host_cpu_pct", "host_iowait_pct", "host_mem_used_mib", "host_mem_used_pct"]
         samples = host_samples()
     else:
-        header = PROCESS_HEADER + ["target_cpu_pct", "target_rss_mib"]
+        header = PROCESS_HEADER + ["target_cpu_pct", "target_rss_mib", "target_cpu_host_pct"]
         samples = process_samples(args.target_pid)
 
     stop = threading.Event()

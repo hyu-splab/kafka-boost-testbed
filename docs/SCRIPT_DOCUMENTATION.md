@@ -127,4 +127,6 @@ The controller writes `host-<run_id>.csv`, `broker-<run_id>.csv`, and
 using the same bucket width as the measurement consumer, and the exact
 Unix millisecond timestamp. Synchronize clocks across experiment hosts
 before comparing results. The first CPU value is empty until a second
-sample is available. Target CPU uses one core as 100%.
+sample is available. `target_cpu_pct` uses one logical CPU as 100%.
+`target_cpu_host_pct` is the target's share of the total CPU time across
+all logical CPUs on the broker host, including idle CPU time.
