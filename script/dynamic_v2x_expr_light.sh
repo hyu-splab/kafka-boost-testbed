@@ -591,7 +591,7 @@ SERVICE_CNT=6
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 RUN_ID="Dynamic_${TIMESTAMP}"
-if [[ ${#RESOURCE_HOSTS[@]} -gt 0 ]]; then RUN_ID+="_$$"; fi
+if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID+="_$$"; fi
 start_resource_collectors || exit 1
 echo "[1/9] Executing Connector ($TIMESTAMP)"
 CONNECTOR_ID="Connector_Dynamic"
@@ -614,7 +614,7 @@ $COMMON_SCRIPT_ROOT/script/delete_consumer_group.sh --kafka-bin-path $KAFKA_BIN_
 echo "--------------------------------------------------"
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-if [[ ${#RESOURCE_HOSTS[@]} -eq 0 ]]; then RUN_ID="Dynamic_${TIMESTAMP}"; fi
+if [[ -z "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID="Dynamic_${TIMESTAMP}"; fi
 echo "[3/9] Executing Consumer for measurement ($TIMESTAMP)"
 MEASURE_CONSUMER_ID="MeasureConsumer_Dynamic"
 MEASURE_CONSUMER_COMMAND="$MEASURE_CONSUMER_ROOT/script/run-on-bg.sh --id $MEASURE_CONSUMER_ID \
@@ -697,7 +697,7 @@ $COMMON_SCRIPT_ROOT/script/delete_consumer_group.sh --kafka-bin-path $KAFKA_BIN_
 echo "--------------------------------------------------"
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-if [[ ${#RESOURCE_HOSTS[@]} -gt 0 ]]; then
+if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then
     for cleanup_job in "${RESOURCE_CLEANUP_JOBS[@]}"; do
         wait "$cleanup_job" || echo "Background experiment cleanup failed" >&2
     done

@@ -1,5 +1,6 @@
 """Append experiment events and collector diagnostics under file locks."""
 
+from contextlib import ExitStack
 import csv
 import fcntl
 import os
@@ -28,10 +29,32 @@ def append_diagnostics(path, run_id, host):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def write_samples(directory, run_id):
+    with ExitStack() as stack:
+        outputs = {
+            name: stack.enter_context((directory / f"{name}-{run_id}.csv").open("x", newline=""))
+            for name in ("host", "broker", "jvm-heap")
+        }
+        headers = {}
+        for line in sys.stdin:
+            name, _, row = line.partition(" ")
+            if name not in outputs:
+                print(f"Unexpected monitor output: {line.rstrip()}", file=sys.stderr)
+                continue
+            if name in headers and row == headers[name]:
+                continue
+            if name not in headers:
+                headers[name] = row
+            outputs[name].write(row)
+            outputs[name].flush()
+
+
 if __name__ == "__main__":
     action, filename, *args = sys.argv[1:]
     if action == "events":
         write_event(Path(filename), *args)
+    elif action == "samples":
+        write_samples(Path(filename), *args)
     elif action == "diagnostics":
         append_diagnostics(Path(filename), *args)
     else:

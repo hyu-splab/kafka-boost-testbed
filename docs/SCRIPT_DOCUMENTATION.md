@@ -91,58 +91,40 @@ These scripts run the dynamic V2X experiment, simulating scaling up and down.
 | `--step-interval <sec>` | `STEP_INTERVAL`| Interval between scaling steps. | `20` |
 | `--final-hold <sec>` | `FINAL_HOLD` | Duration to hold at peak load. | `20` |
 
-## Linux resource collection
+## Broker resource collection
 
-Add the following to the Bash configuration passed with `--config` to enable
-resource collection in any static or dynamic experiment, including light variants.
+Set these variables in the Bash file passed to `--config` to collect
+broker-host CPU and memory, broker-process CPU and RSS, and JVM heap usage
+during static or dynamic experiments, including light variants.
 
 ```bash
-RESOURCE_HOSTS=("lab@broker01")
+BROKER_SERVER_HOST="lab@broker01"
+BROKER_MONITOR_DIR="/opt/kafka-boost-testbed/script"
+BROKER_TARGET_ARGS=(--target-arg kafka.Kafka --target-arg config/server.properties)
 RESOURCE_INTERVAL=1
 RESOURCE_OUTPUT_DIR=results
-
-resource_target_args() {
-    case "$1" in
-        lab@broker01)
-            RESOURCE_REMOTE_COLLECTOR=/opt/kafka-boost-testbed/script/collect_resources.py
-            RESOURCE_TARGET_ARGS=(--target-arg kafka.Kafka --target-arg config/server.properties)
-            ;;
-    esac
-}
 ```
 
-Use the exact arguments present in the broker JVM command line. Repeat
-`--target-arg` to require all tokens. For a systemd-managed JVM, use
-`RESOURCE_TARGET_ARGS=(--target-unit kafka.service)`. You can also use
-`--target-pid PID` or `--target-pid-file PATH`. Select one method per host.
-Hosts with no target options collect host metrics only. An empty or omitted
-`RESOURCE_HOSTS` disables collection.
+Set `BROKER_SERVER_HOST=local` for local collection or leave it empty to
+disable collection. For SSH, use a noninteractive login and deploy
+`broker_monitor.sh`, `resolve_target_pid.py`, `collect_resources.py` and
+`collect_jvm_heap.py` together under `BROKER_MONITOR_DIR`. The default
+directory is the local script directory for `local` and `script` relative
+to the remote login directory for SSH. Use Python 3.7 or newer and Bash 4
+or newer on the control host. The broker host needs Bash, Python 3.7 or
+newer, and access to the broker's HotSpot counters via `jstat` on its PATH.
 
-Use `local` for the Linux control host or add SSH destinations to collect
-from multiple servers. Resource collection requires Bash 4 or newer on the
-control host and Python 3.7 or newer on the control host and each measured Linux host. Install
-the collector at `RESOURCE_REMOTE_COLLECTOR` on remote hosts and configure
-noninteractive SSH. Relative paths on remote hosts are relative to the
-remote login directory. Synchronize host clocks before a distributed run.
-Set `RESOURCE_REMOTE_COLLECTOR` outside the function for a shared default,
-or assign it inside `resource_target_args` for a specific host. Hosts without
-an override use the shared default or `script/collect_resources.py`.
+The default broker selector is `--target-arg kafka.Kafka`. Add the exact
+configuration-file argument when multiple brokers share the host. You can
+also use `--target-unit UNIT`, `--target-pid-file PATH`, or `--target-pid PID`.
+The two broker collectors share a resolved PID. Dynamic selectors can
+follow a restarted broker. A literal PID tracks one process identity.
+PID lookup and JVM sampling errors are recorded in `collector.log`.
 
-Results are stored directly under `RESOURCE_OUTPUT_DIR` (default `results`).
-Each run writes `resources-<run_id>-<host-index>.csv` per measured host.
-The index is the Bash array index, and each sample contains the measured
-hostname. Samples stream to the control host, so partial CSVs are available
-after interruption. Runs append to the same `events.csv` and `collector.log`.
-Events have a `run_id` column, and each diagnostic line starts with the
-run ID and configured host. Use the run ID to link both logs to the resource
-CSV and the measurement consumer results.
-
-The first CPU value for each host or process is empty until a second sample
-is available. Host CPU percentage uses total host capacity. Target CPU
-percentage uses one CPU core as 100%, so multithreaded processes can exceed
-100%.
-
-Resource CSVs include `SecondEpoch`, the Unix timestamp in seconds at the
-start of the bucket defined by `--monitoring-epoch-size` (milliseconds).
-This matches the measurement consumer statistics CSV. Resource samples and
-experiment events also retain their exact Unix millisecond timestamps.
+The controller writes `host-<run_id>.csv`, `broker-<run_id>.csv`, and
+`jvm-heap-<run_id>.csv` under `RESOURCE_OUTPUT_DIR` and appends to
+`events.csv` and `collector.log`. Each sample includes `SecondEpoch`,
+using the same bucket width as the measurement consumer, and the exact
+Unix millisecond timestamp. Synchronize clocks across experiment hosts
+before comparing results. The first CPU value is empty until a second
+sample is available. Target CPU uses one core as 100%.

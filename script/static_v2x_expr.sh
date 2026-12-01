@@ -490,7 +490,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
     RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"
-    if [[ ${#RESOURCE_HOSTS[@]} -gt 0 ]]; then RUN_ID+="_$$"; fi
+    if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID+="_$$"; fi
     start_resource_collectors || exit 1
     echo "[1/9] Executing Connector ($TIMESTAMP)"
     CONNECTOR_ID="Connector_${CURRENT_CAR_NUM}"
@@ -513,7 +513,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    if [[ ${#RESOURCE_HOSTS[@]} -eq 0 ]]; then RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"; fi
+    if [[ -z "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"; fi
     echo "[3/9] Executing Consumer for measurement ($TIMESTAMP)"
     MEASURE_CONSUMER_ID="MeasureConsumer_${CURRENT_CAR_NUM}"
     MEASURE_CONSUMER_COMMAND="$MEASURE_CONSUMER_ROOT/script/run-on-bg.sh --id $MEASURE_CONSUMER_ID \
