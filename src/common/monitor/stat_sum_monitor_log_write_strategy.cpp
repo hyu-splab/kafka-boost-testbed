@@ -16,8 +16,8 @@ Statistics calc_statistics(const std::vector<ProcessedLog> &logs, int64_t thresh
 int64_t calc_epoch_size(const std::vector<ProcessedLog> &logs);
 double calc_reliability(const std::vector<ProcessedLog> &logs, int64_t threshold);
 double calc_avg_latency(const std::vector<ProcessedLog> &logs);
-int64_t calc_latency_percentile(const std::vector<int64_t> &sorted_latencies, double percentile);
-std::vector<int64_t> make_sorted_latencies(const std::vector<ProcessedLog> &logs);
+double calc_latency_percentile(const std::vector<double> &sorted_latencies, double percentile);
+std::vector<double> make_sorted_latencies(const std::vector<ProcessedLog> &logs);
 std::map<double, std::vector<ProcessedLog>> devide_logs_by_epoch(const std::vector<ProcessedLog> &logs, int64_t epoch_size_ms);
 
 
@@ -39,7 +39,7 @@ void StatSumPerSecMonitorLogWriteStrategy::write(std::unique_ptr<moniq::IMonitor
         converted->get_status(),
         converted->get_requested_at(),
         converted->get_responded_at(),
-        converted->get_latency()
+        converted->get_latency_ms()
     });
 }
 
@@ -92,9 +92,9 @@ Statistics calc_statistics(const std::vector<ProcessedLog> &logs, int64_t thresh
     double reliability = calc_reliability(logs, threshold);
     double avg_latency = calc_avg_latency(logs);
 
-    std::vector<int64_t> sorted_latencies = make_sorted_latencies(logs);
-    int64_t p90 = calc_latency_percentile(sorted_latencies, 0.90);
-    int64_t p99 = calc_latency_percentile(sorted_latencies, 0.99);
+    std::vector<double> sorted_latencies = make_sorted_latencies(logs);
+    double p90 = calc_latency_percentile(sorted_latencies, 0.90);
+    double p99 = calc_latency_percentile(sorted_latencies, 0.99);
     return {logs.size(), calced_epoch_size, reliability, avg_latency, p90, p99};
 }
 
@@ -127,14 +127,14 @@ double calc_avg_latency(const std::vector<ProcessedLog> &logs) {
     return (logs.size() > 0) ? (avg_latency / double(logs.size())): 0.0;
 }
 
-int64_t calc_latency_percentile(const std::vector<int64_t> &sorted_latencies, double percentile) {
+double calc_latency_percentile(const std::vector<double> &sorted_latencies, double percentile) {
     size_t idx = size_t(sorted_latencies.size() * percentile);
     if (idx < sorted_latencies.size()) return sorted_latencies[idx];
     return 0;
 }
 
-std::vector<int64_t> make_sorted_latencies(const std::vector<ProcessedLog> &logs) {
-    std::vector<int64_t> latencies;
+std::vector<double> make_sorted_latencies(const std::vector<ProcessedLog> &logs) {
+    std::vector<double> latencies;
     for (auto log: logs) {
         latencies.push_back(log.latency);
     }
