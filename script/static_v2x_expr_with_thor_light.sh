@@ -166,6 +166,9 @@ done
 if [ "$HELP" -eq 1 ]; then
     echo "Usage: $(basename "$0") [OPTIONS] [POSITIONAL_ARG1] [POSITIONAL_ARG2...]"
     echo ""
+    echo "This script orchestrates a static V2X performance experiment with Thor using the lightweight producer."
+    echo "It is optimized for high-density client simulation with lower resource overhead."
+    echo ""
     echo "Options:"
     echo "      --config <path>                      Path to a configuration file. (e.g., key=\"value\" pairs)"
     echo "      --broker <host:port>                 Kafka broker address. (Default: 127.0.0.1:9092)"
@@ -176,18 +179,18 @@ if [ "$HELP" -eq 1 ]; then
     echo "      --connector-root <path>              Root directory on remote host where Connector is located. (Default: ./connector)"
     echo "      --connector-out <path>               Output root directory for Connector logs. (Default: {connector-root}/out)"
     echo "      --connector-temp <path>              Temporary root directory for Connector files. (Default: {connector-root}/temp)"
-    echo "      --connector-exec <path>              Executable path for Connector. (Default: {connector-root}/bin/v2x_expr_mqtt_kafka_connector)"
+    echo "      --connector-exec <path>              Executable path for Connector. (Default: {connector-root}/Order_Curator_with_additional_service)"
     echo "      --load-consumer-host <user@host>     Remote host for Load Consumers execution. (Default: empty string for local)"
     echo "      --load-consumer-root <path>          Root directory of Load Consumers (Default: client)"
     echo "      --load-consumer-out <path>           Output root directory for Load Consumer logs. (Default: {load-consumer-root}/out)"
     echo "      --load-consumer-temp <path>          Temporary root directory for Load Consumer files. (Default: {load-consumer-root}/temp)"
-    echo "      --load-consumer-exec <name>          Executable name for Load Consumer. (Default: {load-consumer-root}/bin/v2x_expr_consumer)"
+    echo "      --load-consumer-exec <name>          Executable name for Load Consumer. (Default: {load-consumer-root}/bin/v2x_expr_with_thor_consumer)"
     echo "      --load-consumer-poll-timeout <ms>    Poll timeout in milliseconds for Load Consumer. (Default: 100)"
     echo "      --measure-consumer-host <user@host>  Remote host for Measurement Consumers execution. (Default: empty string for local)"
     echo "      --measure-consumer-root <path>       Root directory of Measurement Consumers (Default: client)"
     echo "      --measure-consumer-out <path>        Output root directory for Measurement Consumer logs. (Default: {measure-consumer-root}/out)"
     echo "      --measure-consumer-temp <path>       Temporary root directory for Measurement Consumer files. (Default: {measure-consumer-root}/temp)"
-    echo "      --measure-consumer-exec <name>       Executable name for Measurement Consumer. (Default: {measure-consumer-root}/bin/v2x_expr_consumer)"
+    echo "      --measure-consumer-exec <name>       Executable name for Measurement Consumer. (Default: {measure-consumer-root}/bin/v2x_expr_with_thor_consumer)"
     echo "      --measure-consumer-poll-timeout <ms> Poll timeout in milliseconds for Measure Consumer. (Default: 0)"
     echo "      --producer-host <user@host>          Remote host for Producer execution. (Default: empty string for local)"
     echo "      --producer-root <path>               Root directory of Producer (Default: client)"
@@ -344,7 +347,7 @@ if [ -z "$CONNECTOR_TEMP" ]; then
     CONNECTOR_TEMP=${CONNECTOR_ROOT}/temp
 fi
 if [ -z "$CONNECTOR_EXEC" ]; then
-    CONNECTOR_EXEC=${CONNECTOR_ROOT}/bin/v2x_expr_mqtt_kafka_connector
+    CONNECTOR_EXEC=${CONNECTOR_ROOT}/Order_Curator_with_additional_service
 fi
 if [ -z "$LOAD_CONSUMER_OUT" ]; then
     LOAD_CONSUMER_OUT=${LOAD_CONSUMER_ROOT}/out
@@ -353,7 +356,7 @@ if [ -z "$LOAD_CONSUMER_TEMP" ]; then
     LOAD_CONSUMER_TEMP=${LOAD_CONSUMER_ROOT}/temp
 fi
 if [ -z "$LOAD_CONSUMER_EXEC" ]; then
-    LOAD_CONSUMER_EXEC=${LOAD_CONSUMER_ROOT}/bin/v2x_expr_consumer
+    LOAD_CONSUMER_EXEC=${LOAD_CONSUMER_ROOT}/bin/v2x_expr_with_thor_consumer
 fi
 if [ -z "$MEASURE_CONSUMER_OUT" ]; then
     MEASURE_CONSUMER_OUT=${MEASURE_CONSUMER_ROOT}/out
@@ -362,7 +365,7 @@ if [ -z "$MEASURE_CONSUMER_TEMP" ]; then
     MEASURE_CONSUMER_TEMP=${MEASURE_CONSUMER_ROOT}/temp
 fi
 if [ -z "$MEASURE_CONSUMER_EXEC" ]; then
-    MEASURE_CONSUMER_EXEC=${MEASURE_CONSUMER_ROOT}/bin/v2x_expr_consumer
+    MEASURE_CONSUMER_EXEC=${MEASURE_CONSUMER_ROOT}/bin/v2x_expr_with_thor_consumer
 fi
 if [ -z "$PRODUCER_OUT" ]; then
     PRODUCER_OUT=${PRODUCER_ROOT}/out
@@ -406,7 +409,7 @@ if [ "$VERBOSE" -eq 1 ]; then
     echo "Terminate Timeout:      $TERMINATE_TIMEOUT"
     echo "Duration:               $DURATION"
     echo "Num Car:                $NUM_CAR"
-    echo "Producer Wakeup Interval (ms):   $PRODUCER_WAKEUP_INTERVAL"
+    echo "Producer Wakeup Interval (ms):  $PRODUCER_WAKEUP_INTERVAL"
     echo "Producer Spread Start Time (ms): $PRODUCER_SPREAD_TIME"
     echo "Producer Spread Interval (ms):   $PRODUCER_SPREAD_INTERVAL"
     echo "Monitoring Epoch Size:  $MONITORING_EPOCH_SIZE"
@@ -454,14 +457,17 @@ clean_up_load_consumer() {
 
 # trap handler
 trap_handler() {
-    echo "[TRAP] Ctrl+C detected! Cleaning up..."
+    echo "[TRAP] Interrupted. Cleaning up..."
+    trap "" INT TERM
 
-    clean_up_load_consumer $LOAD_CONSUMER_ID
-    clean_up_measure_consumer $MEASURE_CONSUMER_ID
-    clean_up_connector $CONNECTOR_ID
+    [[ -z "$LOAD_CONSUMER_ID" ]] || clean_up_load_consumer "$LOAD_CONSUMER_ID"
+    [[ -z "$MEASURE_CONSUMER_ID" ]] || clean_up_measure_consumer "$MEASURE_CONSUMER_ID"
+    [[ -z "$CONNECTOR_ID" ]] || clean_up_connector "$CONNECTOR_ID"
     exit 1
 }
-trap trap_handler SIGINT
+source "$(dirname -- "${BASH_SOURCE[0]}")/resource_collectors.sh" || exit 1
+trap stop_resource_collectors EXIT
+trap trap_handler INT TERM
 
 # script's main logic
 echo "------------------------------------------------"
@@ -477,12 +483,16 @@ fi
 
 for CAR_NUM in "${NUM_CAR[@]}"; do
     CURRENT_CAR_NUM=$CAR_NUM
+    CONNECTOR_ID= MEASURE_CONSUMER_ID= LOAD_CONSUMER_ID=
 
     echo "=================================================="
     echo "Starting experiment: NUM_CAR=$CURRENT_CAR_NUM"
 
     echo "--------------------------------------------------"
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"
+    if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID+="_$$"; fi
+    start_resource_collectors || exit 1
     echo "[1/9] Executing Connector ($TIMESTAMP)"
     CONNECTOR_ID="Connector_${CURRENT_CAR_NUM}"
     CONNECTOR_COMMAND="$CONNECTOR_ROOT/script/run-on-bg.sh --id $CONNECTOR_ID \
@@ -502,6 +512,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    if [[ -z "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"; fi
     echo "[3/9] Executing Consumer for measurement ($TIMESTAMP)"
     MEASURE_CONSUMER_ID="MeasureConsumer_${CURRENT_CAR_NUM}"
     MEASURE_CONSUMER_COMMAND="$MEASURE_CONSUMER_ROOT/script/run-on-bg.sh --id $MEASURE_CONSUMER_ID \
@@ -510,7 +521,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
             --broker $KAFKA_BROKER --group-prefix r_group_ \
             --client-cnt -1 --start-idx 1 --running-time $INF_DURATION \
             --poll-timeout $MEASURE_CONSUMER_POLL_TIMEOUT \
-            --outdir $MEASURE_CONSUMER_OUT --out-prefix \"${CURRENT_CAR_NUM}C_${TIMESTAMP}\" \
+            --outdir $MEASURE_CONSUMER_OUT --out-prefix \"${RUN_ID}\" \
             --monitoring-epoch-size $MONITORING_EPOCH_SIZE $VERBOSE_TAG"
     if [ -z "$MEASURE_CONSUMER_HOST" ]; then
         eval $MEASURE_CONSUMER_COMMAND
@@ -556,11 +567,13 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
         --client-spread-time $PRODUCER_SPREAD_TIME \
         --client-spread-interval $PRODUCER_SPREAD_INTERVAL \
         $VERBOSE_TAG"
+    resource_event producer_start "$CURRENT_CAR_NUM"
     if [ -z "$PRODUCER_HOST" ]; then
         eval $PRODUCER_COMMAND
     else
         ssh $PRODUCER_HOST $PRODUCER_COMMAND
     fi
+    resource_event producer_end "$CURRENT_CAR_NUM"
     echo "--------------------------------------------------"
 
     GUARD_TIME=$END_GUARD_TIME
@@ -582,6 +595,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    stop_resource_collectors || exit 1
     echo "[9/9] Printing results ($TIMESTAMP)"
 
     {
