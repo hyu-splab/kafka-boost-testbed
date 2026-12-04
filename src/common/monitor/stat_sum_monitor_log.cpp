@@ -46,7 +46,7 @@ std::vector<std::string> StatSumMonitorLog::get_values() const {
 void StatSumMonitorLog::preprocess() {
     moniq::JsonBasedLatencyMonitorLog::preprocess();
     extracted_service_ = message_adaptor->extract_service_name(get_raw_data());
-    if (extracted_service_->find("for-rsu") == std::string::npos) {
+    if (extracted_service_->find("for-rsu") == std::string::npos && extracted_service_->find("for_rsu") == std::string::npos) {
         dl_delay_ms_ = sample_dl_delay_ms();
     }
 }
