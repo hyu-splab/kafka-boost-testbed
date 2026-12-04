@@ -28,7 +28,7 @@ typedef struct ProcessedLog {
     std::string status;
     int64_t requested_at;
     int64_t responded_at;
-    int64_t latency;
+    double latency;
 } ProcessedLog;
 
 
@@ -37,8 +37,8 @@ typedef struct Statistics {
     int64_t epoch_size;
     double reliability;
     double avg_latency;
-    int64_t p90_latency;
-    int64_t p99_latency;
+    double p90_latency;
+    double p99_latency;
 } Statistics;
 
 

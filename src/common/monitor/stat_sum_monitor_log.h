@@ -11,6 +11,7 @@ class StatSumMonitorLog: public moniq::JsonBasedLatencyMonitorLog {
 private:
     common::monitor::IStatSumMonitorMessageAdaptor *message_adaptor;
     std::optional<std::string> extracted_service_;
+    double dl_delay_ms_ = 0.0;
 
 public:
     StatSumMonitorLog(common::monitor::IStatSumMonitorMessageAdaptor *message_adaptor, const std::string& raw_data, const std::string& status, int64_t responded_at);
@@ -21,7 +22,7 @@ public:
     void preprocess() override;
 
     virtual std::string get_service() const;
-    int64_t get_latency() const override;
+    double get_latency_ms() const;
 };
 
 }

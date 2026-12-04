@@ -457,14 +457,17 @@ clean_up_load_consumer() {
 
 # trap handler
 trap_handler() {
-    echo "[TRAP] Ctrl+C detected! Cleaning up..."
+    echo "[TRAP] Interrupted. Cleaning up..."
+    trap "" INT TERM
 
-    clean_up_load_consumer $LOAD_CONSUMER_ID
-    clean_up_measure_consumer $MEASURE_CONSUMER_ID
-    clean_up_connector $CONNECTOR_ID
+    [[ -z "$LOAD_CONSUMER_ID" ]] || clean_up_load_consumer "$LOAD_CONSUMER_ID"
+    [[ -z "$MEASURE_CONSUMER_ID" ]] || clean_up_measure_consumer "$MEASURE_CONSUMER_ID"
+    [[ -z "$CONNECTOR_ID" ]] || clean_up_connector "$CONNECTOR_ID"
     exit 1
 }
-trap trap_handler SIGINT
+source "$(dirname -- "${BASH_SOURCE[0]}")/resource_collectors.sh" || exit 1
+trap stop_resource_collectors EXIT
+trap trap_handler INT TERM
 
 # script's main logic
 echo "------------------------------------------------"
@@ -480,12 +483,16 @@ fi
 
 for CAR_NUM in "${NUM_CAR[@]}"; do
     CURRENT_CAR_NUM=$CAR_NUM
+    CONNECTOR_ID= MEASURE_CONSUMER_ID= LOAD_CONSUMER_ID=
 
     echo "=================================================="
     echo "Starting experiment: NUM_CAR=$CURRENT_CAR_NUM"
 
     echo "--------------------------------------------------"
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"
+    if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID+="_$$"; fi
+    start_resource_collectors || exit 1
     echo "[1/9] Executing Connector ($TIMESTAMP)"
     CONNECTOR_ID="Connector_${CURRENT_CAR_NUM}"
     CONNECTOR_COMMAND="$CONNECTOR_ROOT/script/run-on-bg.sh --id $CONNECTOR_ID \
@@ -507,6 +514,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    if [[ -z "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"; fi
     echo "[3/9] Executing Consumer for measurement ($TIMESTAMP)"
     MEASURE_CONSUMER_ID="MeasureConsumer_${CURRENT_CAR_NUM}"
     MEASURE_CONSUMER_COMMAND="$MEASURE_CONSUMER_ROOT/script/run-on-bg.sh --id $MEASURE_CONSUMER_ID \
@@ -515,7 +523,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
             --broker $KAFKA_BROKER --group-prefix r_group_ \
             --client-cnt -1 --running-time $INF_DURATION \
             --poll-timeout $MEASURE_CONSUMER_POLL_TIMEOUT \
-            --outdir $MEASURE_CONSUMER_OUT --out-prefix \"${CURRENT_CAR_NUM}C_${TIMESTAMP}\" \
+            --outdir $MEASURE_CONSUMER_OUT --out-prefix \"${RUN_ID}\" \
             --monitoring-epoch-size $MONITORING_EPOCH_SIZE $VERBOSE_TAG"
     if [ -z "$MEASURE_CONSUMER_HOST" ]; then
         eval $MEASURE_CONSUMER_COMMAND
@@ -561,11 +569,13 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
         --client-spread-time $PRODUCER_SPREAD_TIME \
         --client-spread-interval $PRODUCER_SPREAD_INTERVAL \
         $VERBOSE_TAG"
+    resource_event producer_start "$CURRENT_CAR_NUM"
     if [ -z "$PRODUCER_HOST" ]; then
         eval $PRODUCER_COMMAND
     else
         ssh $PRODUCER_HOST $PRODUCER_COMMAND
     fi
+    resource_event producer_end "$CURRENT_CAR_NUM"
     echo "--------------------------------------------------"
 
     GUARD_TIME=$END_GUARD_TIME
@@ -587,6 +597,7 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    stop_resource_collectors || exit 1
     echo "[9/9] Printing results ($TIMESTAMP)"
 
     {

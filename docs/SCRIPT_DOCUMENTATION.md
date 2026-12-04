@@ -90,3 +90,43 @@ These scripts run the dynamic V2X experiment, simulating scaling up and down.
 | `--step-cars <n1,n2,...>` | `STEP_CARS` | A comma-separated list of car counts for scaling steps. | `(10,20...120)` |
 | `--step-interval <sec>` | `STEP_INTERVAL`| Interval between scaling steps. | `20` |
 | `--final-hold <sec>` | `FINAL_HOLD` | Duration to hold at peak load. | `20` |
+
+## Broker resource collection
+
+Set these variables in the Bash file passed to `--config` to collect
+broker-host CPU and memory, broker-process CPU and RSS, and JVM heap usage
+during static or dynamic experiments, including light variants.
+
+```bash
+BROKER_SERVER_HOST="lab@broker01"
+BROKER_MONITOR_DIR="/opt/kafka-boost-testbed/script"
+BROKER_TARGET_ARGS=(--target-arg kafka.Kafka --target-arg config/server.properties)
+RESOURCE_INTERVAL=1
+RESOURCE_OUTPUT_DIR=results
+```
+
+Set `BROKER_SERVER_HOST=local` for local collection or leave it empty to
+disable collection. For SSH, use a noninteractive login and deploy
+`broker_monitor.sh`, `resolve_target_pid.py`, `collect_resources.py` and
+`collect_jvm_heap.py` together under `BROKER_MONITOR_DIR`. The default
+directory is the local script directory for `local` and `script` relative
+to the remote login directory for SSH. Use Python 3.7 or newer and Bash 4
+or newer on the control host. The broker host needs Bash, Python 3.7 or
+newer, and access to the broker's HotSpot counters via `jstat` on its PATH.
+
+The default broker selector is `--target-arg kafka.Kafka`. Add the exact
+configuration-file argument when multiple brokers share the host. You can
+also use `--target-unit UNIT`, `--target-pid-file PATH`, or `--target-pid PID`.
+The two broker collectors share a resolved PID. Dynamic selectors can
+follow a restarted broker. A literal PID tracks one process identity.
+PID lookup and JVM sampling errors are recorded in `collector.log`.
+
+The controller writes `host-<run_id>.csv`, `broker-<run_id>.csv`, and
+`jvm-heap-<run_id>.csv` under `RESOURCE_OUTPUT_DIR` and appends to
+`events.csv` and `collector.log`. Each sample includes `SecondEpoch`,
+using the same bucket width as the measurement consumer, and the exact
+Unix millisecond timestamp. Synchronize clocks across experiment hosts
+before comparing results. The first CPU value is empty until a second
+sample is available. `target_cpu_pct` uses one logical CPU as 100%.
+`target_cpu_host_pct` is the target's share of the total CPU time across
+all logical CPUs on the broker host, including idle CPU time.

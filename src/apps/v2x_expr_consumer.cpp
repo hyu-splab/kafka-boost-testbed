@@ -290,7 +290,6 @@ void consume_run(struct ConsumerThreadArg *arg) {
         delete msg;
 
         if (arg->log_disabled) continue;
-        if (arg->service_name.find("for-rsu") != string::npos) responded_at -= 3;
         arg->monitor_queue->enqueue(make_unique<monitor::StatSumMonitorLog>(
             arg->message_adaptor.get(),
             plain_msg,
