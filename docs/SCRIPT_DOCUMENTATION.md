@@ -74,6 +74,9 @@ The following options are common to both `static_v2x_expr.sh` and `dynamic_v2x_e
 
 These scripts run the static V2X experiment. They iterate through a list of fixed client counts (`--num-car`), running a complete test for each count.
 
+The THOR variants, `static_v2x_expr_with_thor.sh` and
+`static_v2x_expr_with_thor_light.sh`, also support these options.
+
 ### Script-Specific Options
 | Option | Config Key | Description | Default |
 |---|---|---|---|
@@ -88,9 +91,10 @@ and cumulative counts, and the number of clients that received a message out
 of those assigned to each service. `Partial=1` marks an interval only partly
 covered by the run.
 
-For standalone `v2x_expr_consumer` runs, pass `--progress-log <path>` and
-optionally `--progress-interval <seconds>`. With `--no-log`, the consumer
-skips latency statistics, latency CSVs, and per-epoch CSVs.
+For standalone `v2x_expr_consumer` or `v2x_expr_with_thor_consumer` runs, pass
+`--progress-log <path>` and optionally `--progress-interval <seconds>`. With
+`--no-log`, the consumer skips latency statistics, latency CSVs, and
+per-epoch CSVs.
 
 ## `dynamic_v2x_expr.sh` / `dynamic_v2x_expr_light.sh`
 

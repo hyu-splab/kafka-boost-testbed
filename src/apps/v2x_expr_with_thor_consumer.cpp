@@ -1,4 +1,5 @@
 #include "abstract_application.h"
+#include "monitor/consumer_progress_log.h"
 #include "monitor/stat_sum_monitor_message_adaptor.h"
 #include "util/cli_arg_util.h"
 #include "util/time_util.h"
@@ -7,11 +8,16 @@
 #include "monitor/stat_sum_monitor_log_write_strategy.h"
 
 #include <atomic>
+#include <cerrno>
+#include <charconv>
+#include <chrono>
 #include <csignal>
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <memory>
 #include <getopt.h>
+#include <string_view>
 #include <thread>
 
 #include <librdkafka/rdkafkacpp.h>
@@ -44,7 +50,19 @@ struct Arguments {
 
     string outdir;
     string out_prefix;
+    string progress_log_path;
+    int progress_interval_sec = 1;
 };
+
+namespace {
+
+struct ServiceArg {
+    string name;
+    string topic;
+    int64_t threshold;
+};
+
+}
 
 struct ConsumerThreadArg {
     string broker;
@@ -65,12 +83,8 @@ struct ConsumerThreadArg {
     bool log_disabled;
     bool read_tagged_only;
     bool verbose;
-};
-
-struct ServiceArg {
-    string name;
-    string topic;
-    int64_t threshold;
+    monitor::ConsumerProgressLog *progress_log;
+    size_t progress_client_index;
 };
 
 class V2xExprConsumerApp: public AbstractApplication {
@@ -84,9 +98,10 @@ private:
     vector<ConsumerThreadArg> consumer_thread_args;
     vector<thread> client_threads;
 
-    atomic<bool> end_flag;
+    atomic<bool> end_flag{false};
 
     shared_ptr<common::monitor::IStatSumMonitorMessageAdaptor> message_adaptor;
+    monitor::ConsumerProgressLog *progress_log;
 
     void init_clients();
     void wait_for_running_time();
@@ -98,8 +113,10 @@ public:
         shared_ptr<moniq::writer::MonitorLogWriter> &writer,
         shared_ptr<common::monitor::IStatSumMonitorMessageAdaptor> &message_adaptor,
         Arguments args,
-        vector<struct ServiceArg> &service_args
-    ): AbstractApplication(monitor_queue, writer), args(args), service_args(service_args), message_adaptor(message_adaptor) {
+        vector<struct ServiceArg> &service_args,
+        monitor::ConsumerProgressLog *progress_log
+    ): AbstractApplication(monitor_queue, writer), args(args), service_args(service_args),
+       message_adaptor(message_adaptor), progress_log(progress_log) {
 
     }
 
@@ -112,7 +129,6 @@ public:
 // Define global variables & helper functions
 namespace {
     atomic<bool> g_signal_received(false);
-    V2xExprConsumerApp *app;
     vector<unique_ptr<ostream>> latency_outs;
     vector<unique_ptr<ostream>> per_sec_outs;
 
@@ -126,6 +142,17 @@ namespace {
 
 int main(int argc, char *argv[]) {
     Arguments args = parse_arguments(argc, argv);
+    unique_ptr<monitor::ConsumerProgressLog> progress_log;
+    if (!args.progress_log_path.empty()) {
+        ofstream output(args.progress_log_path);
+        if (!output) {
+            const int error = errno;
+            cerr << "Cannot open consumer progress log '" << args.progress_log_path
+                 << "': " << strerror(error) << '\n';
+            return EXIT_FAILURE;
+        }
+        progress_log = make_unique<monitor::ConsumerProgressLog>(std::move(output), args.progress_interval_sec);
+    }
 
     cout << "v2x expr consumer starts at " << util::current_time_str() << endl;
     if (args.verbose) {
@@ -155,20 +182,23 @@ int main(int argc, char *argv[]) {
         {"5Platooning_for_rsu", "Platooning_for_rsu", 20},
     };
 
-    shared_ptr<moniq::MonitorQueue> monitor_queue = make_shared<moniq::MonitorQueue>();
-    shared_ptr<moniq::writer::IMonitorLogWriteStrategy> write_strategy =
-        make_shared<monitor::StatSumPerSecMonitorLogWriteStrategy>(generate_services(service_args, args.outdir, args.out_prefix), args.monitoring_epoch_size);
-    shared_ptr<moniq::writer::MonitorLogWriter> writer = make_shared<moniq::writer::MonitorLogWriter>(monitor_queue, write_strategy, -1, -1, 32);
-    shared_ptr<common::monitor::IStatSumMonitorMessageAdaptor> message_adaptor = make_shared<common::monitor::ExtractOnlyStatSumMonitorMessageAdaptor>();
+    shared_ptr<moniq::MonitorQueue> monitor_queue;
+    shared_ptr<moniq::writer::MonitorLogWriter> writer;
+    shared_ptr<common::monitor::IStatSumMonitorMessageAdaptor> message_adaptor;
+    if (!args.log_disabled) {
+        monitor_queue = make_shared<moniq::MonitorQueue>();
+        auto write_strategy = make_shared<monitor::StatSumPerSecMonitorLogWriteStrategy>(
+            generate_services(service_args, args.outdir, args.out_prefix), args.monitoring_epoch_size);
+        writer = make_shared<moniq::writer::MonitorLogWriter>(monitor_queue, write_strategy, -1, -1, 32);
+        message_adaptor = make_shared<common::monitor::ExtractOnlyStatSumMonitorMessageAdaptor>();
+    }
 
-    app = new V2xExprConsumerApp(monitor_queue, writer, message_adaptor, args, service_args);
+    V2xExprConsumerApp app(monitor_queue, writer, message_adaptor, args, service_args, progress_log.get());
     signal(SIGINT, interrupt_handler);
     signal(SIGTERM, interrupt_handler);
-    app->run();
-    app->cleanup();
-
-    delete app;
-    return 0;
+    app.run();
+    app.cleanup();
+    return !progress_log || progress_log->good() ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 void V2xExprConsumerApp::run() {
@@ -185,6 +215,12 @@ void V2xExprConsumerApp::init_clients() {
     consumer_thread_args.resize(client_cnt);
     client_threads.reserve(client_cnt);
     vector<int> assigned_idx = assign_services(client_cnt, service_args.size());
+    if (progress_log) {
+        vector<string> service_names;
+        service_names.reserve(service_args.size());
+        for (const auto &service : service_args) service_names.push_back(service.name);
+        progress_log->start(std::move(service_names), assigned_idx);
+    }
     for (int i = 0; i < client_cnt; i++) {
         int cur_idx = args.start_idx + i;
         consumer_thread_args[i].broker = args.broker;
@@ -201,6 +237,8 @@ void V2xExprConsumerApp::init_clients() {
         consumer_thread_args[i].monitor_queue = monitor_queue;
         consumer_thread_args[i].writer = writer;
         consumer_thread_args[i].message_adaptor = message_adaptor;
+        consumer_thread_args[i].progress_log = progress_log;
+        consumer_thread_args[i].progress_client_index = i;
         client_threads.emplace_back(consume_run, &consumer_thread_args[i]);
     }
 }
@@ -230,6 +268,7 @@ void V2xExprConsumerApp::send_end_signal_to_threads() {
 
 void V2xExprConsumerApp::cleanup_main() {
     join_clients();
+    if (progress_log) progress_log->finish();
 }
 
 namespace {
@@ -284,13 +323,14 @@ void consume_run(struct ConsumerThreadArg *arg) {
     if (!consumer::subscribe_topics(consumer.get(), arg->topics)) return;
 
     while (!arg->end_flag->load(memory_order_acquire)) {
-        RdKafka::Message *msg = consumer::consume_message(consumer.get(), arg->poll_timeout);
-        int64_t responded_at = util::get_current_timestamp();
-        if (msg == nullptr) continue;
-        std::string plain_msg = std::string(static_cast<const char*>(msg->payload()));
-        delete msg;
-
+        unique_ptr<RdKafka::Message> msg(consumer::consume_message(consumer.get(), arg->poll_timeout));
+        if (!msg) continue;
+        const int64_t responded_at = arg->log_disabled ? 0 : util::get_current_timestamp();
+        if (arg->progress_log) arg->progress_log->record(arg->progress_client_index);
         if (arg->log_disabled) continue;
+
+        std::string plain_msg = std::string(static_cast<const char*>(msg->payload()));
+
         arg->monitor_queue->enqueue(make_unique<monitor::StatSumMonitorLog>(
             arg->message_adaptor.get(),
             plain_msg,
@@ -337,6 +377,8 @@ Arguments parse_arguments(int argc, char** argv) {
         util::START_BARRIER_DELAY_OPTION,
         util::SCRAPABLE_OPTION,
         util::NO_LOG_OPTION,
+        util::PROGRESS_LOG_OPTION,
+        util::PROGRESS_INTERVAL_OPTION,
         util::READ_TAGGED_ONLY_OPTION,
         util::MONITORING_EPOCH_SIZE_OPTION,
         util::OUTDIR_OPTION,
@@ -359,6 +401,23 @@ Arguments parse_arguments(int argc, char** argv) {
             case util::START_BARRIER_DELAY_OPTION.get_val(): args.start_barrier_delay = atoi(optarg); break;
             case util::SCRAPABLE_OPTION.get_val(): args.scrapable = true; break;
             case util::NO_LOG_OPTION.get_val(): args.log_disabled = true; break;
+            case util::PROGRESS_LOG_OPTION.get_val():
+                args.progress_log_path = optarg;
+                if (args.progress_log_path.empty()) {
+                    cerr << "--progress-log requires a non-empty file path.\n";
+                    exit(EXIT_FAILURE);
+                }
+                break;
+            case util::PROGRESS_INTERVAL_OPTION.get_val(): {
+                const string_view value(optarg);
+                const auto end = value.data() + value.size();
+                const auto [parsed, error] = from_chars(value.data(), end, args.progress_interval_sec);
+                if (error != errc{} || parsed != end || args.progress_interval_sec <= 0) {
+                    cerr << "--progress-interval requires a positive integer number of seconds.\n";
+                    exit(EXIT_FAILURE);
+                }
+                break;
+            }
             case util::READ_TAGGED_ONLY_OPTION.get_val(): args.read_tagged_only = true; break;
             case util::MONITORING_EPOCH_SIZE_OPTION.get_val(): args.monitoring_epoch_size = atof(optarg); break;
             case util::OUTDIR_OPTION.get_val(): args.outdir = optarg; break;
