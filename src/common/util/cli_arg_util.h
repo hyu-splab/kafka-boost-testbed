@@ -46,7 +46,9 @@ enum class LongOnlyOptionVals {
     CLIENT_SPREAD_TIME,
     CLIENT_SPREAD_INTERVAL,
     WAKEUP_INTERVAL,
-    POLL_TIMEOUT
+    POLL_TIMEOUT,
+    PROGRESS_LOG,
+    PROGRESS_INTERVAL
 };
 
 }
@@ -153,6 +155,8 @@ constexpr OptionWrapper IGNORE_RESPONSE_OPTION = {"ignore-response", no_argument
 constexpr OptionWrapper IS_SYNC_OPTION = {"is-sync", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::IS_SYNC), "Enable synchronous mode"};
 constexpr OptionWrapper SCRAPABLE_OPTION = {"scrapable", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::SCRAPABLE), "Enable scrapable mode"};
 constexpr OptionWrapper NO_LOG_OPTION = {"no-log", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::NO_LOG), "Disable monitoring log"};
+constexpr OptionWrapper PROGRESS_LOG_OPTION = {"progress-log", required_argument, nullptr, static_cast<int>(LongOnlyOptionVals::PROGRESS_LOG), "Write consumer receive counts to this file"};
+constexpr OptionWrapper PROGRESS_INTERVAL_OPTION = {"progress-interval", required_argument, nullptr, static_cast<int>(LongOnlyOptionVals::PROGRESS_INTERVAL), "Progress log interval in seconds (default: 1)"};
 constexpr OptionWrapper TAG_RECORD_OPTION = {"tag-record", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::TAG_RECORD), "Enable record tagging"};
 constexpr OptionWrapper READ_TAGGED_ONLY_OPTION = {"read-tagged-only", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::READ_TAGGED_ONLY), "Read tagged records only"};
 constexpr OptionWrapper SAMPLE_LOG_OPTION = {"sample-log", no_argument, nullptr, static_cast<int>(LongOnlyOptionVals::SAMPLE_LOG), "Enable log sampling"};

@@ -79,6 +79,18 @@ These scripts run the static V2X experiment. They iterate through a list of fixe
 |---|---|---|---|
 | `-d`, `--duration <sec>` | `DURATION` | The duration in seconds for each test run. | `100` |
 | `--num-car <n1,n2,...>` | `NUM_CAR` | A comma-separated list of car counts to test. | `(10)` |
+| `--load-progress-log` | `LOAD_PROGRESS_LOG` | Enable the load consumer progress log. Set the config key to `1` to enable it from a config file. | `0` |
+| `--load-progress-interval <sec>` | `LOAD_PROGRESS_INTERVAL` | Interval in seconds for the load consumer progress log. | `1` |
+
+The progress log is written to `$LOAD_CONSUMER_OUT/load-progress-<run_id>.log`
+on the load consumer host. Each block reports the Unix start time, received
+and cumulative counts, and the number of clients that received a message out
+of those assigned to each service. `Partial=1` marks an interval only partly
+covered by the run.
+
+For standalone `v2x_expr_consumer` runs, pass `--progress-log <path>` and
+optionally `--progress-interval <seconds>`. With `--no-log`, the consumer
+skips latency statistics, latency CSVs, and per-epoch CSVs.
 
 ## `dynamic_v2x_expr.sh` / `dynamic_v2x_expr_light.sh`
 

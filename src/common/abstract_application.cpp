@@ -9,7 +9,9 @@ AbstractApplication::AbstractApplication(
     std::shared_ptr<moniq::MonitorQueue> &monitor_queue,
     std::shared_ptr<moniq::writer::MonitorLogWriter> &writer
 ): monitor_queue(monitor_queue), writer(writer), start_signal(1) {
-    this->writer_thread = std::make_unique<std::thread>(&moniq::writer::MonitorLogWriter::run, writer);
+    if (writer) {
+        this->writer_thread = std::make_unique<std::thread>(&moniq::writer::MonitorLogWriter::run, writer);
+    }
 }
 
 AbstractApplication::AbstractApplication(
@@ -34,6 +36,7 @@ void AbstractApplication::start_barrier(int delay) {
 }
 
 void AbstractApplication::cleanup_monitor() {
+    if (!writer_thread) return;
     writer->graceful_shutdown();
-    if (writer_thread && writer_thread->joinable()) writer_thread->join();
+    if (writer_thread->joinable()) writer_thread->join();
 }
