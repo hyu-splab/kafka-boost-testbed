@@ -27,6 +27,8 @@ LOAD_CONSUMER_OUT=""
 LOAD_CONSUMER_TEMP=""
 LOAD_CONSUMER_EXEC=""
 LOAD_CONSUMER_POLL_TIMEOUT=100
+LOAD_PROGRESS_LOG=${LOAD_PROGRESS_LOG:-0}
+LOAD_PROGRESS_INTERVAL=${LOAD_PROGRESS_INTERVAL:-1}
 
 MEASURE_CONSUMER_HOST=""
 MEASURE_CONSUMER_ROOT="client"
@@ -65,7 +67,8 @@ TEMP=$(getopt -o d:vh --longoptions \
     "config:, verbose, help, kafka-broker:, mqtt-broker:, kafka-bin-path:, common-script-root:, \
     connector-host:, connector-root:, connector-out:, connector-temp:, connector-exec:, \
     load-consumer-host:, load-consumer-root:, load-consumer-out:, load-consumer-temp:, \
-    load-consumer-exec:, load-consumer-poll-timeout:, measure-consumer-host:, measure-consumer-root:, \
+    load-consumer-exec:, load-consumer-poll-timeout:, load-progress-log, load-progress-interval:, \
+    measure-consumer-host:, measure-consumer-root:, \
     measure-consumer-out:, measure-consumer-temp:, measure-consumer-exec:, measure-consumer-poll-timeout:, \
     producer-host:, producer-root:, producer-out:, \
     producer-temp:, producer-exec:, duration:, num-car:, \
@@ -94,6 +97,8 @@ CL_LOAD_CONSUMER_OUT=""
 CL_LOAD_CONSUMER_TEMP=""
 CL_LOAD_CONSUMER_EXEC=""
 CL_LOAD_CONSUMER_POLL_TIMEOUT=""
+CL_LOAD_PROGRESS_LOG=""
+unset CL_LOAD_PROGRESS_INTERVAL
 CL_MEASURE_CONSUMER_HOST=""
 CL_MEASURE_CONSUMER_ROOT=""
 CL_MEASURE_CONSUMER_OUT=""
@@ -135,6 +140,8 @@ while true ; do
         --load-consumer-temp) CL_LOAD_CONSUMER_TEMP="$2" ; shift 2 ;;
         --load-consumer-exec) CL_LOAD_CONSUMER_EXEC="$2" ; shift 2 ;;
         --load-consumer-poll-timeout) CL_LOAD_CONSUMER_POLL_TIMEOUT="$2" ; shift 2 ;;
+        --load-progress-log) CL_LOAD_PROGRESS_LOG=1 ; shift ;;
+        --load-progress-interval) CL_LOAD_PROGRESS_INTERVAL="$2" ; shift 2 ;;
         --measure-consumer-host) CL_MEASURE_CONSUMER_HOST="$2" ; shift 2 ;;
         --measure-consumer-root) CL_MEASURE_CONSUMER_ROOT="$2" ; shift 2 ;;
         --measure-consumer-out) CL_MEASURE_CONSUMER_OUT="$2" ; shift 2 ;;
@@ -186,6 +193,8 @@ if [ "$HELP" -eq 1 ]; then
     echo "      --load-consumer-temp <path>          Temporary root directory for Load Consumer files. (Default: {load-consumer-root}/temp)"
     echo "      --load-consumer-exec <name>          Executable name for Load Consumer. (Default: {load-consumer-root}/bin/v2x_expr_consumer)"
     echo "      --load-consumer-poll-timeout <ms>    Poll timeout in milliseconds for Load Consumer. (Default: 0)"
+    echo "      --load-progress-log                  Enable the load consumer progress log (Config: LOAD_PROGRESS_LOG=1)."
+    echo "      --load-progress-interval <seconds>   Write interval for the load consumer progress log (Default: 1)."
     echo "      --measure-consumer-host <user@host>  Remote host for Measurement Consumers execution. (Default: empty string for local)"
     echo "      --measure-consumer-root <path>       Root directory of Measurement Consumers (Default: client)"
     echo "      --measure-consumer-out <path>        Output root directory for Measurement Consumer logs. (Default: {measure-consumer-root}/out)"
@@ -275,6 +284,12 @@ fi
 if [ -n "$CL_LOAD_CONSUMER_POLL_TIMEOUT" ]; then
     LOAD_CONSUMER_POLL_TIMEOUT="$CL_LOAD_CONSUMER_POLL_TIMEOUT"
 fi
+if [ -n "$CL_LOAD_PROGRESS_LOG" ]; then
+    LOAD_PROGRESS_LOG="$CL_LOAD_PROGRESS_LOG"
+fi
+if [[ "${CL_LOAD_PROGRESS_INTERVAL+x}" ]]; then
+    LOAD_PROGRESS_INTERVAL="$CL_LOAD_PROGRESS_INTERVAL"
+fi
 if [ -n "$CL_MEASURE_CONSUMER_HOST" ]; then
     MEASURE_CONSUMER_HOST="$CL_MEASURE_CONSUMER_HOST"
 fi
@@ -339,6 +354,14 @@ if [ -n "$CL_VERBOSE" ]; then
     VERBOSE="$CL_VERBOSE"
 fi
 
+if [[ "$LOAD_PROGRESS_LOG" == 1 ]]; then
+    if ! [[ "$LOAD_PROGRESS_INTERVAL" =~ ^0*([1-9][0-9]{0,9})$ ]] ||
+        (( BASH_REMATCH[1] > 2147483647 )); then
+        echo "LOAD_PROGRESS_INTERVAL must be a positive integer number of seconds." >&2
+        exit 1
+    fi
+fi
+
 # --- post-setup-defaults ---
 if [ -z "$CONNECTOR_OUT" ]; then
     CONNECTOR_OUT=${CONNECTOR_ROOT}/out
@@ -395,6 +418,10 @@ if [ "$VERBOSE" -eq 1 ]; then
     echo "Load Consumer Temp:     $LOAD_CONSUMER_TEMP"
     echo "Load Consumer Exec:     $LOAD_CONSUMER_EXEC"
     echo "Load Consumer Poll Timeout: $LOAD_CONSUMER_POLL_TIMEOUT"
+    echo "Load Progress Log:      $LOAD_PROGRESS_LOG"
+    if [[ "$LOAD_PROGRESS_LOG" == 1 ]]; then
+        echo "Load Progress Interval (s): $LOAD_PROGRESS_INTERVAL"
+    fi
     echo "Measure Consumer Host:  $MEASURE_CONSUMER_HOST"
     echo "Measure Consumer Root:  $MEASURE_CONSUMER_ROOT"
     echo "Measure Consumer Out:   $MEASURE_CONSUMER_OUT"
@@ -481,6 +508,7 @@ if [ $VERBOSE -eq 1 ]; then
     VERBOSE_TAG="--verbose"
 fi
 
+RUN_NUMBER=0
 for CAR_NUM in "${NUM_CAR[@]}"; do
     CURRENT_CAR_NUM=$CAR_NUM
     CONNECTOR_ID= MEASURE_CONSUMER_ID= LOAD_CONSUMER_ID=
@@ -491,7 +519,11 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
     RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"
-    if [[ -n "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID+="_$$"; fi
+    if [[ "$LOAD_PROGRESS_LOG" == 1 ]]; then
+        RUN_ID+="_$$_$((++RUN_NUMBER))"
+    elif [[ -n "${BROKER_SERVER_HOST:-}" ]]; then
+        RUN_ID+="_$$"
+    fi
     start_resource_collectors || exit 1
     echo "[1/9] Executing Connector ($TIMESTAMP)"
     CONNECTOR_ID="Connector_${CURRENT_CAR_NUM}"
@@ -514,7 +546,9 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     echo "--------------------------------------------------"
 
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    if [[ -z "${BROKER_SERVER_HOST:-}" ]]; then RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"; fi
+    if [[ -z "${BROKER_SERVER_HOST:-}" && "$LOAD_PROGRESS_LOG" != 1 ]]; then
+        RUN_ID="${CURRENT_CAR_NUM}C_${TIMESTAMP}"
+    fi
     echo "[3/9] Executing Consumer for measurement ($TIMESTAMP)"
     MEASURE_CONSUMER_ID="MeasureConsumer_${CURRENT_CAR_NUM}"
     MEASURE_CONSUMER_COMMAND="$MEASURE_CONSUMER_ROOT/script/run-on-bg.sh --id $MEASURE_CONSUMER_ID \
@@ -535,18 +569,31 @@ for CAR_NUM in "${NUM_CAR[@]}"; do
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
     echo "[4/9] Executing Consumer for load ($TIMESTAMP)"
     LOAD_CONSUMER_ID="LoadConsumer_${CURRENT_CAR_NUM}"
-    LOAD_CONSUMER_COMMAND="$LOAD_CONSUMER_ROOT/script/run-on-bg.sh --id $LOAD_CONSUMER_ID \
-        --out-dir $LOAD_CONSUMER_OUT --temp-dir $LOAD_CONSUMER_TEMP $VERBOSE_TAG \
-        --exec-path $LOAD_CONSUMER_EXEC -- \
-            --broker $KAFKA_BROKER --group-prefix group_ \
-            --client-cnt $CURRENT_CAR_NUM --running-time $INF_DURATION \
-            --poll-timeout $LOAD_CONSUMER_POLL_TIMEOUT \
-            --outdir $LOAD_CONSUMER_OUT --out-prefix \"${CURRENT_CAR_NUM}C_\" --no-log \
-            --monitoring-epoch-size $MONITORING_EPOCH_SIZE $VERBOSE_TAG"
-    if [ -z "$LOAD_CONSUMER_HOST" ]; then
-        eval $LOAD_CONSUMER_COMMAND
+    LOAD_CONSUMER_COMMAND=(
+        "$LOAD_CONSUMER_ROOT/script/run-on-bg.sh" --id "$LOAD_CONSUMER_ID"
+        --out-dir "$LOAD_CONSUMER_OUT" --temp-dir "$LOAD_CONSUMER_TEMP"
+        --exec-path "$LOAD_CONSUMER_EXEC"
+    )
+    if [[ -n "$VERBOSE_TAG" ]]; then LOAD_CONSUMER_COMMAND+=("$VERBOSE_TAG"); fi
+    LOAD_CONSUMER_COMMAND+=(
+        -- --broker "$KAFKA_BROKER" --group-prefix group_
+        --client-cnt "$CURRENT_CAR_NUM" --running-time "$INF_DURATION"
+        --poll-timeout "$LOAD_CONSUMER_POLL_TIMEOUT"
+        --outdir "$LOAD_CONSUMER_OUT" --out-prefix "${CURRENT_CAR_NUM}C_" --no-log
+        --monitoring-epoch-size "$MONITORING_EPOCH_SIZE"
+    )
+    if [[ -n "$VERBOSE_TAG" ]]; then LOAD_CONSUMER_COMMAND+=("$VERBOSE_TAG"); fi
+    if [[ "$LOAD_PROGRESS_LOG" == 1 ]]; then
+        LOAD_CONSUMER_COMMAND+=(
+            --progress-log "$LOAD_CONSUMER_OUT/load-progress-$RUN_ID.log"
+            --progress-interval "$LOAD_PROGRESS_INTERVAL"
+        )
+    fi
+    if [[ -z "$LOAD_CONSUMER_HOST" ]]; then
+        "${LOAD_CONSUMER_COMMAND[@]}"
     else
-        ssh $LOAD_CONSUMER_HOST $LOAD_CONSUMER_COMMAND
+        printf -v LOAD_CONSUMER_REMOTE_COMMAND '%q ' "${LOAD_CONSUMER_COMMAND[@]}"
+        ssh -- "$LOAD_CONSUMER_HOST" "$LOAD_CONSUMER_REMOTE_COMMAND"
     fi
     echo "--------------------------------------------------"
 

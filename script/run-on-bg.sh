@@ -113,12 +113,10 @@ if [ "$VERBOSE" -eq 1 ]; then
     fi
 fi
 
-EXEC_COMMAND="$EXEC_PATH $@"
 # --- script's main logic ---
-mkdir -p $OUT_DIR
-mkdir -p $TEMP_DIR
-echo "===== Program(${ID}) starts at \$(date) =====" >> $OUT_DIR/$ID.log
-nohup $EXEC_COMMAND >> $OUT_DIR/$ID.log 2>&1 &
+mkdir -p -- "$OUT_DIR" "$TEMP_DIR" || exit 1
+echo "===== Program(${ID}) starts at \$(date) =====" >> "$OUT_DIR/$ID.log"
+nohup "$EXEC_PATH" "$@" >> "$OUT_DIR/$ID.log" 2>&1 &
 CURRENT_PID=$!
 echo $CURRENT_PID > "$TEMP_DIR/$ID.pid"
 echo "Successfully started $ID with PID: $CURRENT_PID"
