@@ -119,12 +119,12 @@ RESOURCE_OUTPUT_DIR=results
 
 Set `BROKER_SERVER_HOST=local` for local collection or leave it empty to
 disable collection. For SSH, use a noninteractive login and deploy
-`broker_monitor.sh`, `resolve_target_pid.py`, `collect_resources.py` and
-`collect_jvm_heap.py` together under `BROKER_MONITOR_DIR`. The default
-directory is the local script directory for `local` and `script` relative
-to the remote login directory for SSH. Use Python 3.7 or newer and Bash 4
-or newer on the control host. The broker host needs Bash, Python 3.7 or
-newer, and access to the broker's HotSpot counters via `jstat` on its PATH.
+`broker_monitor.sh`, `resolve_target_pid.py`, `collect_resources.py`,
+`collect_jvm_heap.py`, and `resource_run_log.py` together under
+`BROKER_MONITOR_DIR`. The default is the local script directory for `local`
+and `script` relative to the remote login directory for SSH. Use Python 3.7 or
+newer on both hosts and Bash 4 or newer on the control host. The broker host
+needs Bash and access to the broker's HotSpot counters via `jstat` on its PATH.
 
 The default broker selector is `--target-arg kafka.Kafka`. Add the exact
 configuration-file argument when multiple brokers share the host. You can
@@ -133,9 +133,14 @@ The two broker collectors share a resolved PID. Dynamic selectors can
 follow a restarted broker. A literal PID tracks one process identity.
 PID lookup and JVM sampling errors are recorded in `collector.log`.
 
-The controller writes `host-<run_id>.csv`, `broker-<run_id>.csv`, and
+The broker host writes `host-<run_id>.csv`, `broker-<run_id>.csv`, and
 `jvm-heap-<run_id>.csv` under `RESOURCE_OUTPUT_DIR` and appends to
-`events.csv` and `collector.log`. Each sample includes `SecondEpoch`,
+`events.csv` and `collector.log` in the same directory. Use an absolute broker
+path to choose a destination. Relative paths, including the default `results`,
+are resolved from the remote login directory over SSH and from the experiment's
+working directory when `BROKER_SERVER_HOST=local`.
+
+Each sample includes `SecondEpoch`,
 using the same bucket width as the measurement consumer, and the exact
 Unix millisecond timestamp. Synchronize clocks across experiment hosts
 before comparing results. The first CPU value is empty until a second
