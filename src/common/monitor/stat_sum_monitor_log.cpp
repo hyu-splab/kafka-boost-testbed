@@ -3,7 +3,6 @@
 
 #include <libmoniq/adaptor/latency_monitoring_message_adaptor.h>
 
-#include <cmath>
 #include <random>
 
 namespace common {
@@ -12,16 +11,15 @@ namespace monitor {
 namespace {
 
 constexpr double DL_MEAN_MS = 3;
-constexpr double DL_STDDEV_MS = 0;
+constexpr double DL_HALF_RANGE_MS = 0;
 
 double sample_dl_delay_ms() {
-    if constexpr (DL_STDDEV_MS == 0.0) {
+    if constexpr (DL_HALF_RANGE_MS == 0.0) {
         return DL_MEAN_MS;
     }
-    static const double log_variance = std::log1p(std::pow(DL_STDDEV_MS / DL_MEAN_MS, 2));
     thread_local std::mt19937 engine(std::random_device{}());
-    thread_local std::lognormal_distribution<double> delay(
-        std::log(DL_MEAN_MS) - log_variance / 2, std::sqrt(log_variance));
+    thread_local std::uniform_real_distribution<double> delay(
+        DL_MEAN_MS - DL_HALF_RANGE_MS, DL_MEAN_MS + DL_HALF_RANGE_MS);
     return delay(engine);
 }
 
